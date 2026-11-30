@@ -1,0 +1,21 @@
+# Build artifacts
+firmware/build/
+app.bin
+*.elf
+*.o
+
+# Gowin EDA temporary, reports, and synthesis files
+impl/temp/
+impl/gwsynthesis/
+src/gowin_empu/temp/
+*.log
+*.rpt*
+*.html
+*.db
+*.timing_paths
+impl/pnr/cmd.do
+hasher.gprj.user
+
+# OS metadata
+.DS_Store
+Thumbs.db
