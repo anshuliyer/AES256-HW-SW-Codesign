@@ -2,22 +2,28 @@
 //All rights reserved.
 //File Title: Post-PnR Verilog Simulation Model file
 //Tool Version: V1.9.11.03 Education
-//Created Time: Mon Nov 30 07:55:19 2026
+//Created Time: Tue Dec  1 00:56:53 2026
 
 `timescale 100 ps/100 ps
 module Gowin_EMPU_Top(
 	sys_clk,
+	uart0_rxd,
 	reset_n,
+	uart0_txd,
 	gpio
 );
 input sys_clk;
+input uart0_rxd;
 input reset_n;
+output uart0_txd;
 inout [15:0] gpio;
 wire GND;
 wire VCC;
 wire [15:0] gpio;
 wire reset_n;
 wire sys_clk;
+wire uart0_rxd;
+wire uart0_txd;
 wire \Gowin_EMPU_inst/n685_5 ;
 wire \Gowin_EMPU_inst/n529_3 ;
 wire \Gowin_EMPU_inst/targflash0_readyout_23 ;
@@ -25,7 +31,6 @@ wire \Gowin_EMPU_inst/main_gowinemcu_ahbflash_addr_resetinserter_next_value_ce ;
 wire \Gowin_EMPU_inst/n513_8 ;
 wire \Gowin_EMPU_inst/main_gowinemcu_ahbflash_read_14 ;
 wire \Gowin_EMPU_inst/main_gowinemcu_ahbflash_read_13 ;
-wire \Gowin_EMPU_inst/uart0_txd ;
 wire \Gowin_EMPU_inst/uart1_txd ;
 wire \Gowin_EMPU_inst/u_emcu_310_UART0BAUDTICK ;
 wire \Gowin_EMPU_inst/u_emcu_310_UART1BAUDTICK ;
@@ -470,7 +475,7 @@ EMCU \Gowin_EMPU_inst/u_emcu  (
 	.PORESETN(reset_n),
 	.SYSRESETN(reset_n),
 	.RTCSRCCLK(GND),
-	.UART0RXDI(GND),
+	.UART0RXDI(uart0_rxd),
 	.UART1RXDI(GND),
 	.TARGFLASH0HRESP(GND),
 	.TARGFLASH0EXRESP(GND),
@@ -509,7 +514,7 @@ EMCU \Gowin_EMPU_inst/u_emcu  (
 	.APBTARGEXP2PRDATA({GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND, GND}),
 	.MTXREMAP({VCC, VCC, VCC, VCC}),
 	.GPINT({GND, GND, GND, GND, GND}),
-	.UART0TXDO(\Gowin_EMPU_inst/uart0_txd ),
+	.UART0TXDO(uart0_txd),
 	.UART1TXDO(\Gowin_EMPU_inst/uart1_txd ),
 	.UART0BAUDTICK(\Gowin_EMPU_inst/u_emcu_310_UART0BAUDTICK ),
 	.UART1BAUDTICK(\Gowin_EMPU_inst/u_emcu_310_UART1BAUDTICK ),

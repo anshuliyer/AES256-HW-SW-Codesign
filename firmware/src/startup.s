@@ -58,7 +58,7 @@ check_zero:
     bcc     zero_bss
 
     /* 4. Branch to user's main function */
-    bl      main
+    bl      bl2
 
     /* 5. Trap CPU if main returns */
 hang:

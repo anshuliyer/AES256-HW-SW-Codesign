@@ -1,9 +1,14 @@
-// 27 MHz Clock
+// 27 MHz System Clock
 IO_LOC "sys_clk" 45;
 IO_PORT "sys_clk" PULL_MODE=UP;
 
-// LED (Pin 10)
+// On-board LED (Pin 10)
 IO_LOC "gpio[0]" 10;
 IO_PORT "gpio[0]" PULL_MODE=UP DRIVE=8;
 
+// UART0 Pins (115200 baud)
+IO_LOC "uart_tx" 44;
+IO_PORT "uart_tx" PULL_MODE=UP DRIVE=8;
 
+IO_LOC "uart_rx" 46;
+IO_PORT "uart_rx" PULL_MODE=UP;
