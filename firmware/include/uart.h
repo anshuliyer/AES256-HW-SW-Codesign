@@ -20,6 +20,8 @@ void uart_init(uint32_t baud_divider);
 char uart_read(void);
 int uart_write(char in);
 int uart_write_to_dest(uint8_t *buff, int buff_sz);
+uint8_t uart_rd_byte(void);
+int post_string(char *input);
 
 #define rd() uart_read()
 #define wr(ch) uart_write(ch)

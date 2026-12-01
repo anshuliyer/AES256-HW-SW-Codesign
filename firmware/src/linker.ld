@@ -8,11 +8,14 @@ MEMORY
     FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = 32K 
 
     /* 8KB / 16KB Embedded SRAM (Stack, Heap, Data) */
-    RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 8K  
+    RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 6K
+    LD_APP (rwx) : ORIGIN = 0x20001800, LENGTH = 2K
 }
 
 /* Initial Stack Pointer positioned at the top of RAM */
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+_ld_app_begin = ORIGIN(LD_APP);
+_ld_app_end = ORIGIN(LD_APP) + LENGTH(LD_APP);
 
 SECTIONS
 {

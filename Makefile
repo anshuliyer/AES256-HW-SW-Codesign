@@ -12,16 +12,25 @@ SRCS      = $(FW_DIR)/src/startup.s \
             $(FW_DIR)/src/bl2.c \
             $(FW_DIR)/src/uart.c \
             $(FW_DIR)/src/aes.c \
-            $(FW_DIR)/tests/crypto_encrypt_test.c \
-            $(FW_DIR)/tests/crypto_decrypt_test.c
+            $(FW_DIR)/tests/fw_unittests/crypto_encrypt_test.c \
+            $(FW_DIR)/tests/fw_unittests/crypto_decrypt_test.c
 
 ELF       = $(BUILD_DIR)/app.elf
 BIN       = app.bin
 BITSTREAM = impl/pnr/hasher.fs
 
-.PHONY: all clean detect flash
+LD_APP_DIR     = $(FW_DIR)/tests/ld_app
+LD_APP_LDFLAGS = -T $(LD_APP_DIR)/linker.ld
+LD_APP_SRCS    = $(LD_APP_DIR)/startup.s \
+                 $(LD_APP_DIR)/ld_app.c
+LD_APP_ELF     = $(BUILD_DIR)/ld_app.elf
+LD_APP_BIN     = ld_app.bin
+
+.PHONY: all ld_app clean detect flash
 
 all: $(BIN)
+
+ld_app: $(LD_APP_BIN)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -34,6 +43,14 @@ $(BIN): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 	@echo "Firmware binary generated successfully: $@"
 
+$(LD_APP_ELF): $(LD_APP_SRCS) $(LD_APP_DIR)/linker.ld | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(LD_APP_LDFLAGS) $(LD_APP_SRCS) -o $@
+	$(SIZE) $@
+
+$(LD_APP_BIN): $(LD_APP_ELF)
+	$(OBJCOPY) -O binary $< $@
+	@echo "Loadable app binary generated successfully: $@"
+
 flash: $(BIN)
 	openFPGALoader -b tangnano4k -f --mcufw $(BIN) $(BITSTREAM)
 
@@ -41,4 +58,4 @@ detect:
 	openFPGALoader -b tangnano4k --detect
 
 clean:
-	rm -rf $(BUILD_DIR) $(BIN)
+	rm -rf $(BUILD_DIR) $(BIN) $(LD_APP_BIN)

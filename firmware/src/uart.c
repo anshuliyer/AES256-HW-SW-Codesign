@@ -26,3 +26,18 @@ int uart_write_to_dest(uint8_t *buff, int buff_sz) {
   }
   return 0;
 }
+
+uint8_t uart_rd_byte(void) {
+  while ((UART0_STATE & 0x02) == 0) {
+  }
+  return (uint8_t)(UART0_DATA & 0xFF);
+}
+
+int post_string(char *input) {
+  char *temp = input;
+  while (*temp != '\0') {
+    uart_write(*temp);
+    temp = temp + 1;
+  }
+  return 0;
+}

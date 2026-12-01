@@ -1,6 +1,7 @@
 # Build artifacts
 firmware/build/
 app.bin
+ld_app.bin
 *.elf
 *.o
 
@@ -19,3 +20,7 @@ hasher.gprj.user
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Personal markdown notes (keep README.md tracked)
+*.md
+!README.md
