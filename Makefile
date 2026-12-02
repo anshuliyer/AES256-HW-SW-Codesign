@@ -3,23 +3,31 @@ OBJCOPY = arm-none-eabi-objcopy
 SIZE    = arm-none-eabi-size
 
 FW_DIR    = firmware
+TEST_DIR  = tests
 BUILD_DIR = $(FW_DIR)/build
 
-CFLAGS    = -mcpu=cortex-m3 -mthumb -O1 -nostdlib -Wall -ffreestanding -I$(FW_DIR)/include
+INCLUDES  = -I$(FW_DIR)/hal/includes \
+            -I$(FW_DIR)/drivers/includes \
+            -I$(FW_DIR)/crypto/includes \
+            -I$(TEST_DIR)/fw_unittests/includes
+
+CFLAGS    = -mcpu=cortex-m3 -mthumb -O1 -nostdlib -Wall -ffreestanding $(INCLUDES)
 LDFLAGS   = -T $(FW_DIR)/src/linker.ld
 
 SRCS      = $(FW_DIR)/src/startup.s \
             $(FW_DIR)/src/bl2.c \
-            $(FW_DIR)/src/uart.c \
-            $(FW_DIR)/src/aes.c \
-            $(FW_DIR)/tests/fw_unittests/crypto_encrypt_test.c \
-            $(FW_DIR)/tests/fw_unittests/crypto_decrypt_test.c
+            $(FW_DIR)/hal/otp.c \
+            $(FW_DIR)/drivers/uart.c \
+            $(FW_DIR)/drivers/delay.c \
+            $(FW_DIR)/crypto/aes.c \
+            $(TEST_DIR)/fw_unittests/crypto_encrypt_test.c \
+            $(TEST_DIR)/fw_unittests/crypto_decrypt_test.c
 
 ELF       = $(BUILD_DIR)/app.elf
 BIN       = app.bin
 BITSTREAM = impl/pnr/hasher.fs
 
-LD_APP_DIR     = $(FW_DIR)/tests/ld_app
+LD_APP_DIR     = $(TEST_DIR)/ld_app
 LD_APP_LDFLAGS = -T $(LD_APP_DIR)/linker.ld
 LD_APP_SRCS    = $(LD_APP_DIR)/startup.s \
                  $(LD_APP_DIR)/ld_app.c

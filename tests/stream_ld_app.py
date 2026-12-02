@@ -2,10 +2,12 @@
 """
 stream_ld_app.py
 Waits for the bootloader's 'Send Away\\n' prompt over UART, encrypts the
-loadable app binary with FIPS-197 AES-128 (matching nist_key in aes.c),
-and streams it framed as: [0x02][2B little-endian length][payload][0x03].
+loadable app binary with AES-128-GCM (matching nist_key in aes.c),
+and streams it framed as:
+  [0x02][2B LE total_len][12B IV][ciphertext][16B Tag][0x03].
 """
 
+import os
 import sys
 import time
 import glob
@@ -87,14 +89,56 @@ def aes128_encrypt_block(block: bytes, w) -> bytes:
     return bytes(s[r][c] for c in range(4) for r in range(4))
 
 
-def aes128_ecb_encrypt(data: bytes, key: bytes = NIST_KEY) -> bytes:
-    if len(data) % 16 != 0:
-        data = data + b"\x00" * (16 - (len(data) % 16))
-    w = key_expansion(key)
-    out = bytearray()
+def gf128_mul(x: bytes, y: bytes) -> bytes:
+    z = bytearray(16)
+    v = bytearray(y)
+    for d in range(128):
+        if (x[d // 8] >> (7 - (d % 8))) & 1:
+            for j in range(16):
+                z[j] ^= v[j]
+        lsb = v[15] & 1
+        carry = 0
+        for i in range(16):
+            tb = v[i]
+            v[i] = ((v[i] >> 1) | (carry << 7)) & 0xFF
+            carry = tb & 1
+        if lsb:
+            v[0] ^= 0xE1
+    return bytes(z)
+
+
+def gctr(iv: bytes, initial_ctr: int, data: bytes, w) -> bytes:
+    out = bytearray(len(data))
+    ctr = initial_ctr
     for off in range(0, len(data), 16):
-        out.extend(aes128_encrypt_block(data[off : off + 16], w))
+        cb = iv + ctr.to_bytes(4, "big")
+        ks = aes128_encrypt_block(cb, w)
+        chunk = min(16, len(data) - off)
+        for k in range(chunk):
+            out[off + k] = data[off + k] ^ ks[k]
+        ctr = (ctr + 1) & 0xFFFFFFFF
     return bytes(out)
+
+
+def ghash_update(y: bytearray, h: bytes, data: bytes):
+    for off in range(0, len(data), 16):
+        chunk = min(16, len(data) - off)
+        for k in range(chunk):
+            y[k] ^= data[off + k]
+        y[:] = gf128_mul(bytes(y), h)
+
+
+def aes128_gcm_encrypt(plaintext: bytes, iv: bytes, aad: bytes = b"", key: bytes = NIST_KEY):
+    w = key_expansion(key)
+    h = aes128_encrypt_block(bytes(16), w)
+    ct = gctr(iv, 2, plaintext, w)
+    y = bytearray(16)
+    ghash_update(y, h, aad)
+    ghash_update(y, h, ct)
+    len_block = (len(aad) * 8).to_bytes(8, "big") + (len(ct) * 8).to_bytes(8, "big")
+    ghash_update(y, h, len_block)
+    tag = gctr(iv, 1, bytes(y), w)
+    return ct, tag
 
 
 def find_default_port():
@@ -103,7 +147,7 @@ def find_default_port():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Stream AES-128 encrypted ld_app binary over UART")
+    parser = argparse.ArgumentParser(description="Stream AES-128-GCM encrypted ld_app binary over UART")
     parser.add_argument(
         "--port", "-p",
         default=find_default_port(),
@@ -121,9 +165,14 @@ def main():
         help="Path to binary file to send (default: ld_app.bin)"
     )
     parser.add_argument(
-        "--no-encrypt",
+        "--iv",
+        default=None,
+        help="Optional 12-byte IV as 24 hex characters (default: random)"
+    )
+    parser.add_argument(
+        "--tamper",
         action="store_true",
-        help="Send raw plaintext binary without AES-128 encryption"
+        help="Flip 1 bit in the ciphertext to test bootloader tamper rejection"
     )
     parser.add_argument(
         "--delay", "-d",
@@ -142,31 +191,43 @@ def main():
 
     payload_path = Path(args.file)
     if not payload_path.exists():
-        repo_root_payload = Path(__file__).resolve().parent.parent.parent / args.file
+        repo_root_payload = Path(__file__).resolve().parent.parent / args.file
         if repo_root_payload.exists():
             payload_path = repo_root_payload
         else:
             print(f"Error: Binary file '{args.file}' not found.")
             sys.exit(1)
 
-    raw_data = payload_path.read_bytes()
-    if args.no_encrypt:
-        payload = raw_data
-        mode_str = "PLAINTEXT"
+    if args.iv is not None:
+        iv = bytes.fromhex(args.iv)
+        if len(iv) != 12:
+            print("Error: --iv must be exactly 12 bytes (24 hex chars).")
+            sys.exit(1)
     else:
-        payload = aes128_ecb_encrypt(raw_data, NIST_KEY)
-        mode_str = f"AES-128-ECB ({len(payload) // 16} blocks)"
+        iv = os.urandom(12)
 
-    if len(payload) == 0 or len(payload) > 2048:
-        print(f"Error: Payload size {len(payload)} bytes is out of range (1..2048).")
+    raw_data = payload_path.read_bytes()
+    ct, tag = aes128_gcm_encrypt(raw_data, iv, b"", NIST_KEY)
+
+    if args.tamper:
+        ct_mut = bytearray(ct)
+        ct_mut[0] ^= 0x01
+        ct = bytes(ct_mut)
+
+    payload = iv + ct + tag
+
+    if len(payload) == 0 or len(payload) > 1024:
+        print(f"Error: Payload size {len(payload)} bytes exceeds APP_STAGE 1024-byte limit.")
         sys.exit(1)
 
     frame = b"\x02" + len(payload).to_bytes(2, "little") + payload + b"\x03"
+    mode_str = "AES-128-GCM (TAMPERED)" if args.tamper else "AES-128-GCM"
     print(f"[*] Loaded {len(raw_data)} bytes from {payload_path} [{mode_str}]")
+    print(f"[*] IV  (12B): {iv.hex(' ')}")
+    print(f"[*] Tag (16B): {tag.hex(' ')}")
     print(f"[*] First 16B plaintext:  {raw_data[:16].hex(' ')}")
-    if not args.no_encrypt:
-        print(f"[*] First 16B ciphertext: {payload[:16].hex(' ')}")
-    print(f"[*] Framed packet: {len(frame)} bytes (0x02 + 2B len + {len(payload)}B payload + 0x03)")
+    print(f"[*] First 16B ciphertext: {ct[:16].hex(' ')}")
+    print(f"[*] Framed packet: {len(frame)} bytes (0x02 + 2B len + 12B IV + {len(ct)}B ct + 16B tag + 0x03)")
 
     print(f"[*] Opening {args.port} @ {args.baud} baud...")
     try:

@@ -5,9 +5,10 @@
     <Version>5</Version>
     <Device name="GW1NSR-4C" pn="GW1NSR-LV4CQN48PC6/I5">gw1nsr4c-000</Device>
     <FileList>
-        <File path="src/gowin_empu/gowin_empu.v" type="file.verilog" enable="1"/>
-        <File path="src/top.v" type="file.verilog" enable="1"/>
-        <File path="src/tangnano4k.cst" type="file.cst" enable="1"/>
-        <File path="src/hasher.sdc" type="file.sdc" enable="0"/>
+        <File path="hardware/gowin_empu/gowin_empu.v" type="file.verilog" enable="1"/>
+        <File path="hardware/otp.v" type="file.verilog" enable="1"/>
+        <File path="hardware/top.v" type="file.verilog" enable="1"/>
+        <File path="hardware/tangnano4k.cst" type="file.cst" enable="1"/>
+        <File path="hardware/hasher.sdc" type="file.sdc" enable="0"/>
     </FileList>
 </Project>

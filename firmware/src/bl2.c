@@ -1,5 +1,7 @@
-#include "../include/aes.h"
-#include "../include/uart.h"
+#include "aes.h"
+#include "delay.h"
+#include "otp.h"
+#include "uart.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -8,11 +10,8 @@
 #define GPIO_IN ((volatile uint32_t *)0x40010000)
 extern uint8_t _ld_app_begin[];
 extern uint8_t _ld_app_end[];
-void delay(volatile unsigned int count) {
-  while (count--) {
-    __asm__("nop");
-  }
-}
+extern uint8_t _app_stage_begin[];
+extern uint8_t _app_stage_end[];
 
 int fw_fetch(void) {
   while (uart_rd_byte() != 0x02) {
@@ -23,13 +22,13 @@ int fw_fetch(void) {
   uint16_t len = (uint16_t)lo | ((uint16_t)hi << 8);
 
   uint32_t max_len =
-      (uint32_t)((uintptr_t)_ld_app_end - (uintptr_t)_ld_app_begin);
+      (uint32_t)((uintptr_t)_app_stage_end - (uintptr_t)_app_stage_begin);
   if (len == 0 || len > max_len) {
     return -1;
   }
 
   for (uint16_t i = 0; i < len; i++) {
-    _ld_app_begin[i] = uart_rd_byte();
+    _app_stage_begin[i] = uart_rd_byte();
   }
 
   if (uart_rd_byte() != 0x03) {
@@ -58,28 +57,25 @@ int jump_to_fw() {
 
   return 0;
 }
-int decrypt_fw(int len) {
-  int block_sz = (len / 16);
-  uint8_t state[4][4] = {0};
-  uint8_t payload[16] = {0};
-  for (int i = 0; i < block_sz; i++) {
-    for (int t = 0; t < 16; t++) {
-      payload[t] = _ld_app_begin[16 * i + t];
-    }
-    for (int j = 0; j <= 3; j++) {
-      for (int k = 0; k <= 3; k++) {
-        state[k][j] = payload[4 * j + k];
-      }
-    }
-    aes_decrypt(state);
-    for (int j = 0; j <= 3; j++) {
-      for (int k = 0; k <= 3; k++) {
-        _ld_app_begin[16 * i + 4 * j + k] = state[k][j];
-      }
-    }
+
+int auth_payload(int len) {
+  uint8_t iv[12] = {0};
+  if (len < 28) {
+    return 1;
   }
-  return 0;
+  int ct_len = len - 28;
+  uint8_t tag[16] = {0};
+  uint8_t *ct = _app_stage_begin + 12;
+  for (int i = 0; i <= 11; i++) {
+    iv[i] = _app_stage_begin[i];
+  }
+  for (int i = (12 + ct_len); i <= (27 + ct_len); i++) {
+    tag[i - 12 - ct_len] = _app_stage_begin[i];
+  }
+  return (
+      aes_gcm_decrypt(iv, (uint8_t *)(0), 0, ct, ct_len, tag, _ld_app_begin));
 }
+
 int bl2(void) {
   uart_init(234);
   delay(2000000);
@@ -90,13 +86,25 @@ int bl2(void) {
   int len = fw_fetch();
   post_string("Loaded App recieved\n\0");
   delay(2000000);
-  post_string("decrypting fw via aes128\n\0");
-  decrypt_fw(len);
-  post_string("firmware decrypted\n\0");
-  delay(2000000);
-  post_string("jumping to fw\n\0");
-  delay(2000000);
-  jump_to_fw();
+  if (is_secure_boot_enabled()) {
+    post_string("decrypting fw via aes128\n\0");
+    if (auth_payload(len) != 0) {
+      post_string("corrupted fw\n\0");
+      while (1) {
+        post_string("spinning forever\n\0");
+      }
+    } else {
+      delay(2000000);
+      post_string("jumping to fw\n\0");
+      delay(2000000);
+      jump_to_fw();
+    }
+  } else {
+    post_string("SB NOT Enabled\n\0");
+    while (1) {
+      post_string(".\n\0");
+    }
+  }
   while (1) {
     post_string("....\n\0");
     delay(100000);

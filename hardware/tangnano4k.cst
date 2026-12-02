@@ -3,8 +3,8 @@ IO_LOC "sys_clk" 45;
 IO_PORT "sys_clk" PULL_MODE=UP;
 
 // On-board LED (Pin 10)
-IO_LOC "gpio[0]" 10;
-IO_PORT "gpio[0]" PULL_MODE=UP DRIVE=8;
+IO_LOC "led" 10;
+IO_PORT "led" PULL_MODE=UP DRIVE=8;
 
 // UART0 Pins (115200 baud)
 IO_LOC "uart_tx" 44;

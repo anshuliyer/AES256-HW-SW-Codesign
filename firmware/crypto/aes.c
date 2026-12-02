@@ -6,7 +6,8 @@ void *memset(void *s, int c, unsigned long n) {
   return s;
 }
 #include "aes.h"
-
+uint32_t counter;
+uint8_t h[16] = {0};
 const uint8_t sbox[256] = {
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b,
     0xfe, 0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0,
@@ -56,7 +57,6 @@ const uint8_t inv_sbox[256] = {
     0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63,
     0x55, 0x21, 0x0c, 0x7d,
 };
-
 
 const uint8_t rcon[11] = {0x00, 0x01, 0x02, 0x04, 0x08, 0x10,
                           0x20, 0x40, 0x80, 0x1b, 0x36};
@@ -207,10 +207,14 @@ static inline uint8_t gfm(uint8_t x, uint8_t c) {
   uint8_t x4 = xtime(x2);
   uint8_t x8 = xtime(x4);
   uint8_t res = 0;
-  if (c & 1) res ^= x;
-  if (c & 2) res ^= x2;
-  if (c & 4) res ^= x4;
-  if (c & 8) res ^= x8;
+  if (c & 1)
+    res ^= x;
+  if (c & 2)
+    res ^= x2;
+  if (c & 4)
+    res ^= x4;
+  if (c & 8)
+    res ^= x8;
   return res;
 }
 
@@ -254,5 +258,176 @@ int aes_decrypt(uint8_t state[4][4]) {
   invsubbytes(state, inv_sbox);
   addroundkey(state, r_key[0]);
 
+  return 0;
+}
+
+void counter_init(void) { counter = 1; }
+
+int counter_append(void) {
+  if (counter != 0xFFFFFFFF) {
+    counter = counter + 1;
+    return 0;
+  } else {
+    return 1;
+  }
+}
+
+int h_cal(uint8_t h[16]) {
+  uint8_t h_int[4][4] = {0};
+  aes_encrypt(h_int);
+  for (int i = 0; i <= 3; i++) {
+    for (int j = 0; j <= 3; j++) {
+      h[4 * i + j] = h_int[j][i];
+    }
+  }
+  return 0;
+}
+
+int gctr_cal(uint32_t initial_counter, uint32_t len, const uint8_t iv[12],
+             const uint8_t *in, uint8_t *out) {
+  uint32_t ctr = initial_counter;
+  uint32_t offset = 0;
+  uint8_t cb[16];
+  uint8_t state[4][4];
+  uint8_t ks[16];
+  for (int i = 0; i <= 11; i++) {
+    cb[i] = iv[i];
+  }
+  while (offset < len) {
+    for (int i = 12; i <= 15; i++) {
+      cb[i] = (uint8_t)((ctr >> (8 * (15 - i))) & 0xFF);
+    }
+    for (int i = 0; i <= 3; i++) {
+      for (int j = 0; j <= 3; j++) {
+        state[i][j] = cb[4 * j + i];
+      }
+    }
+    aes_encrypt(state);
+    for (int i = 0; i <= 3; i++) {
+      for (int j = 0; j <= 3; j++) {
+        ks[4 * j + i] = state[i][j];
+      }
+    }
+    uint32_t chunk = (16 > (len - offset)) ? (len - offset) : 16;
+    for (uint32_t k = 0; k < chunk; k++) {
+      out[offset + k] = in[offset + k] ^ ks[k];
+    }
+    offset = offset + chunk;
+    ctr = ctr + 1;
+  }
+  return 0;
+}
+
+int gf128_mul(uint8_t X[16], uint8_t Y[16], uint8_t out[16]) {
+  uint8_t Z[16] = {0};
+  uint8_t V[16];
+  int lsb = 0;
+  unsigned int byte_idx;
+  unsigned int bit_idx;
+  uint8_t tiny_lsb;
+  uint8_t temp_byte;
+  for (int i = 0; i <= 15; i++) {
+    V[i] = Y[i];
+  }
+  for (int d = 0; d <= 127; d++) {
+    byte_idx = d / 8;
+    bit_idx = 7 - (d % 8);
+    if (X[byte_idx] & (1 << bit_idx)) {
+      for (int j = 0; j <= 15; j++) {
+        Z[j] = Z[j] ^ V[j];
+      }
+    }
+    lsb = V[15] & 1;
+    tiny_lsb = 0;
+    temp_byte = 0;
+    for (int i = 0; i <= 15; i++) {
+      temp_byte = V[i];
+      V[i] = (V[i] >> 1) | (tiny_lsb << 7);
+      if ((temp_byte & 0x01) == 1) {
+        tiny_lsb = 1;
+      } else {
+        tiny_lsb = 0;
+      }
+    }
+    if (lsb == 1) {
+      V[0] = V[0] ^ (0xE1);
+    }
+  }
+  for (int i = 0; i <= 15; i++) {
+    out[i] = Z[i];
+  }
+  return 0;
+}
+
+void ghash_update(uint8_t Y[16], uint8_t H[16], const uint8_t *data,
+                  uint32_t len) {
+  uint32_t offset = 0;
+  while (offset < len) {
+    uint32_t chunk = (16 > (len - offset)) ? (len - offset) : 16;
+    for (uint32_t k = 0; k < chunk; k++) {
+      Y[k] ^= data[offset + k];
+    }
+    gf128_mul(Y, H, Y);
+    offset += chunk;
+  }
+}
+
+static void pack_be32(uint8_t out[4], uint32_t val) {
+  out[0] = (uint8_t)((val >> 24) & 0xFF);
+  out[1] = (uint8_t)((val >> 16) & 0xFF);
+  out[2] = (uint8_t)((val >> 8) & 0xFF);
+  out[3] = (uint8_t)(val & 0xFF);
+}
+
+static void ghash_finalize(uint8_t Y[16], uint8_t H[16], const uint8_t *aad,
+                           uint32_t aad_len, const uint8_t *ct,
+                           uint32_t ct_len) {
+  for (int i = 0; i < 16; i++) {
+    Y[i] = 0;
+  }
+  ghash_update(Y, H, aad, aad_len);
+  ghash_update(Y, H, ct, ct_len);
+
+  uint8_t len_block[16];
+  pack_be32(&len_block[0], aad_len >> 29);
+  pack_be32(&len_block[4], aad_len << 3);
+  pack_be32(&len_block[8], ct_len >> 29);
+  pack_be32(&len_block[12], ct_len << 3);
+  ghash_update(Y, H, len_block, 16);
+}
+
+int aes_gcm_encrypt(const uint8_t iv[12], const uint8_t *aad, uint32_t aad_len,
+                    const uint8_t *pt, uint32_t pt_len, uint8_t *ct,
+                    uint8_t tag[16]) {
+  uint8_t H[16];
+  uint8_t Y[16];
+
+  h_cal(H);
+  gctr_cal(2, pt_len, iv, pt, ct);
+  ghash_finalize(Y, H, aad, aad_len, ct, pt_len);
+  gctr_cal(1, 16, iv, Y, tag);
+  return 0;
+}
+
+int aes_gcm_decrypt(const uint8_t iv[12], const uint8_t *aad, uint32_t aad_len,
+                    const uint8_t *ct, uint32_t ct_len,
+                    const uint8_t expected_tag[16], uint8_t *pt) {
+  uint8_t H[16];
+  uint8_t Y[16];
+  uint8_t computed_tag[16];
+
+  h_cal(H);
+  ghash_finalize(Y, H, aad, aad_len, ct, ct_len);
+  gctr_cal(1, 16, iv, Y, computed_tag);
+
+  uint8_t diff = 0;
+  for (int i = 0; i < 16; i++) {
+    diff |= computed_tag[i] ^ expected_tag[i];
+  }
+  if (diff != 0) {
+    return 1;
+  }
+
+  gctr_cal(2, ct_len, iv, ct, pt);
   return 0;
 }

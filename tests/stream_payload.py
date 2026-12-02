@@ -51,7 +51,7 @@ def main():
 
     payload_path = Path(args.file)
     if not payload_path.exists():
-        repo_root_payload = Path(__file__).resolve().parent.parent.parent / args.file
+        repo_root_payload = Path(__file__).resolve().parent.parent / args.file
         if repo_root_payload.exists():
             payload_path = repo_root_payload
         else:
